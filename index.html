@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CS2 灵敏度校准器 | 路明非</title>
+<style>
+:root {
+  --bg: #050508;
+  --bg-elevated: rgba(10,10,18,0.6);
+  --bg-card: rgba(16,16,30,0.55);
+  --border: rgba(40,40,70,0.6);
+  --border-glow: rgba(0,212,170,0.25);
+  --text-primary: #e0e0f0;
+  --text-secondary: #8a8ab0;
+  --text-tertiary: #4a4a70;
+  --accent: #00d4aa;
+  --accent-dim: rgba(0,212,170,0.08);
+  --accent-glow: rgba(0,212,170,0.35);
+  --positive: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --chart-1: #00d4aa;
+  --chart-2: #f472b6;
+  --chart-3: #60a5fa;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "SF Mono", "Fira Code", "Cascadia Code", Consolas, monospace;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--text-primary);
+  min-height: 100vh;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+body::before {
+  content: "";
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+  pointer-events: none;
+  z-index: 9999;
+}
+.container { max-width: 640px; margin: 0 auto; padding: 32px 20px; position: relative; z-index: 1; }
+.watermark {
+  position: fixed;
+  top: 16px; right: 20px;
+  font-size: 11px; color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  letter-spacing: 2px; opacity: 0.5; z-index: 100;
+  pointer-events: none; text-transform: uppercase;
+  border: 1px solid var(--border);
+  padding: 4px 10px; border-radius: 4px;
+  background: rgba(5,5,8,0.6);
+  backdrop-filter: blur(4px);
+}
+.site-header { text-align: center; margin-bottom: 40px; padding-top: 20px; }
+.site-header .logo { display: inline-flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.site-header .logo svg { width: 36px; height: 36px; filter: drop-shadow(0 0 6px var(--accent-glow)); }
+.site-header h1 { font-size: 26px; font-weight: 600; font-family: var(--font-mono); letter-spacing: 2px; color: var(--text-primary); text-shadow: 0 0 20px rgba(0,212,170,0.15); }
+.site-header h1 span { color: var(--accent); text-shadow: 0 0 12px var(--accent-glow); }
+.site-header p { font-size: 15px; color: var(--text-secondary); letter-spacing: 0.5px; }
+.card-wrap { perspective: 1200px; margin-bottom: 20px; }
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 24px;
+  position: relative;
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  transform-style: preserve-3d;
+  transition: transform 0.4s cubic-bezier(0.23, 1, 0.32, 1), box-shadow 0.4s ease, border-color 0.3s ease;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.04), inset 0 -1px 0 rgba(0,0,0,0.2);
+}
+.card::before {
+  content: ""; position: absolute; top: 0; left: 20px;
+  width: 60px; height: 2px; background: var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow); opacity: 0.7; border-radius: 0 0 2px 2px;
+}
+.card::after {
+  content: ""; position: absolute; inset: 0; border-radius: 16px;
+  background: linear-gradient(135deg, rgba(255,255,255,0.06) 0%, transparent 40%, transparent 60%, rgba(0,212,170,0.03) 100%);
+  pointer-events: none;
+}
+.card:hover {
+  transform: translateY(-4px) rotateX(2deg) rotateY(-1deg);
+  border-color: var(--border-glow);
+  box-shadow: 0 16px 48px rgba(0,0,0,0.5), 0 0 30px rgba(0,212,170,0.08), inset 0 1px 0 rgba(255,255,255,0.06), inset 0 -1px 0 rgba(0,0,0,0.2);
+}
+.card-inner { position: relative; z-index: 2; }
+.card-edge {
+  position: absolute; inset: -1px; border-radius: 16px; padding: 1px;
+  background: linear-gradient(135deg, transparent 40%, var(--accent) 50%, transparent 60%);
+  opacity: 0; transition: opacity 0.4s ease; pointer-events: none;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude; -webkit-mask-composite: xor;
+}
+.card:hover .card-edge { opacity: 0.4; }
+.input-group { margin-bottom: 20px; }
+.input-group:last-child { margin-bottom: 0; }
+.input-group label {
+  display: block; font-size: 11px; color: var(--text-tertiary);
+  margin-bottom: 8px; text-transform: uppercase; letter-spacing: 1.5px;
+  font-weight: 500; font-family: var(--font-mono);
+}
+.input-group input[type="number"] {
+  width: 100%; padding: 12px 16px; border: 1px solid var(--border);
+  border-radius: 10px; background: rgba(8,8,16,0.6);
+  color: var(--text-primary); font-size: 16px; font-family: var(--font-mono);
+  outline: none; transition: all 0.3s ease; backdrop-filter: blur(8px);
+}
+.input-group input[type="number"]::-webkit-outer-spin-button,
+.input-group input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.input-group input[type="number"]:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-dim), 0 0 20px rgba(0,212,170,0.1);
+  background: rgba(8,8,16,0.8);
+}
+.input-hint { font-size: 12px; color: var(--text-tertiary); margin-top: 6px; font-family: var(--font-mono); }
+.preset-row { display: flex; gap: 8px; margin-top: 8px; }
+.preset-btn {
+  flex: 1; padding: 8px 0; border: 1px solid var(--border); border-radius: 8px;
+  background: rgba(16,16,30,0.4); color: var(--text-tertiary); font-size: 12px;
+  cursor: pointer; transition: all 0.3s ease; font-family: var(--font-mono);
+  letter-spacing: 1px; backdrop-filter: blur(8px);
+}
+.preset-btn:hover {
+  border-color: var(--accent); color: var(--accent); background: var(--accent-dim);
+  box-shadow: 0 0 12px rgba(0,212,170,0.1);
+}
+.steps-title { font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 14px; font-family: var(--font-mono); letter-spacing: 1px; }
+.step-item { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid rgba(40,40,70,0.3); }
+.step-item:last-child { border-bottom: none; }
+.step-num {
+  width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center; font-size: 13px;
+  color: var(--accent); font-family: var(--font-mono); flex-shrink: 0;
+  background: var(--accent-dim); box-shadow: 0 0 8px rgba(0,212,170,0.1); backdrop-filter: blur(4px);
+}
+.step-text { font-size: 14px; color: var(--text-secondary); }
+.btn {
+  width: 100%; padding: 14px; border: none; border-radius: 10px; font-size: 15px;
+  font-weight: 600; cursor: pointer; transition: all 0.3s ease;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  font-family: var(--font-sans); position: relative; overflow: hidden; backdrop-filter: blur(8px);
+}
+.btn::before {
+  content: ""; position: absolute; top: 0; left: -100%; width: 100%; height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
+  transition: left 0.5s ease;
+}
+.btn:hover::before { left: 100%; }
+.btn-primary {
+  background: linear-gradient(135deg, var(--accent), rgba(0,212,170,0.8)); color: #000;
+  box-shadow: 0 0 20px rgba(0,212,170,0.3), 0 4px 15px rgba(0,212,170,0.2);
+}
+.btn-primary:hover { transform: translateY(-2px); box-shadow: 0 0 30px rgba(0,212,170,0.5), 0 8px 25px rgba(0,212,170,0.3); }
+.btn-secondary {
+  background: rgba(16,16,30,0.5); color: var(--text-primary); border: 1px solid var(--border); backdrop-filter: blur(8px);
+}
+.btn-secondary:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 15px rgba(0,212,170,0.1); background: rgba(0,212,170,0.05); }
+.btn-sm { width: auto; padding: 8px 20px; font-size: 13px; }
+.test-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.test-logo { font-size: 18px; font-weight: 600; font-family: var(--font-mono); color: var(--text-primary); letter-spacing: 1px; }
+.test-logo span { color: var(--accent); text-shadow: 0 0 10px var(--accent-glow); }
+.timer-display { font-size: 32px; font-weight: 700; color: var(--accent); font-family: var(--font-mono); min-width: 80px; text-align: center; text-shadow: 0 0 15px var(--accent-glow); letter-spacing: 2px; }
+.timer-display.warning { color: var(--warning); text-shadow: 0 0 15px rgba(251,191,36,0.4); }
+.timer-display.danger { color: var(--danger); text-shadow: 0 0 15px rgba(248,113,113,0.4); animation: pulse 0.8s infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+.tabs {
+  display: flex; gap: 4px; margin-bottom: 16px; background: rgba(10,10,18,0.5);
+  padding: 4px; border-radius: 10px; border: 1px solid var(--border); backdrop-filter: blur(12px);
+}
+.tab {
+  flex: 1; padding: 10px; text-align: center; font-size: 12px; font-weight: 500;
+  border-radius: 8px; cursor: pointer; transition: all 0.3s ease; border: none;
+  background: transparent; color: var(--text-tertiary); font-family: var(--font-mono);
+  letter-spacing: 0.5px; position: relative;
+}
+.tab.active {
+  background: rgba(16,16,30,0.7); color: var(--accent);
+  box-shadow: 0 0 15px rgba(0,212,170,0.1), inset 0 0 10px rgba(0,212,170,0.05);
+  border: 1px solid var(--border-glow); backdrop-filter: blur(8px);
+}
+.tab:hover:not(.active) { color: var(--text-secondary); }
+.game-wrapper {
+  position: relative; border: 1px solid var(--border); border-radius: 16px;
+  overflow: hidden; background: rgba(10,10,18,0.5);
+  box-shadow: inset 0 0 60px rgba(0,212,170,0.03), 0 8px 32px rgba(0,0,0,0.4); backdrop-filter: blur(4px);
+}
+.game-wrapper::before {
+  content: ""; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  background: linear-gradient(90deg, var(--border) 1px, transparent 1px), linear-gradient(var(--border) 1px, transparent 1px);
+  background-size: 40px 40px; opacity: 0.15; pointer-events: none; z-index: 1;
+}
+.game-wrapper::after {
+  content: ""; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  background: radial-gradient(ellipse at center, transparent 0%, rgba(10,10,18,0.7) 70%);
+  pointer-events: none; z-index: 2;
+}
+#gameCanvas { display: block; width: 100%; height: 440px; cursor: none; position: relative; z-index: 3; }
+.corner { position: absolute; width: 20px; height: 20px; border: 2px solid var(--accent); opacity: 0.4; z-index: 4; pointer-events: none; }
+.corner-tl { top: 8px; left: 8px; border-right: none; border-bottom: none; }
+.corner-tr { top: 8px; right: 8px; border-left: none; border-bottom: none; }
+.corner-bl { bottom: 8px; left: 8px; border-right: none; border-top: none; }
+.corner-br { bottom: 8px; right: 8px; border-left: none; border-top: none; }
+.game-overlay {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(5,5,8,0.92); backdrop-filter: blur(8px); z-index: 10;
+}
+.game-overlay.hidden { display: none; }
+.overlay-title { font-size: 22px; font-weight: 600; color: var(--text-primary); margin-bottom: 8px; font-family: var(--font-mono); letter-spacing: 2px; text-shadow: 0 0 20px rgba(0,212,170,0.2); }
+.overlay-desc { font-size: 14px; color: var(--text-secondary); margin-bottom: 28px; text-align: center; padding: 0 20px; letter-spacing: 0.5px; }
+.stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+.stat-box {
+  padding: 18px 12px; border: 1px solid var(--border); border-radius: 12px;
+  text-align: center; background: rgba(16,16,30,0.45); position: relative;
+  transition: all 0.3s ease; backdrop-filter: blur(12px); transform-style: preserve-3d;
+}
+.stat-box::before { content: ""; position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 30px; height: 2px; background: var(--accent); opacity: 0.4; border-radius: 0 0 2px 2px; }
+.stat-box:hover { border-color: var(--border-glow); box-shadow: 0 0 20px rgba(0,212,170,0.05); transform: translateY(-2px); }
+.stat-label { font-size: 10px; color: var(--text-tertiary); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 1.5px; font-family: var(--font-mono); }
+.stat-value { font-size: 26px; font-weight: 700; color: var(--text-primary); font-family: var(--font-mono); text-shadow: 0 0 10px rgba(224,224,240,0.1); }
+.result-hero { text-align: center; margin-bottom: 32px; }
+.result-icon {
+  width: 72px; height: 72px; border-radius: 50%; border: 2px solid var(--accent);
+  display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;
+  box-shadow: 0 0 30px rgba(0,212,170,0.2), inset 0 0 20px rgba(0,212,170,0.05);
+  animation: glow-pulse 2s infinite; backdrop-filter: blur(8px); background: rgba(0,212,170,0.05);
+}
+@keyframes glow-pulse { 0%, 100% { box-shadow: 0 0 30px rgba(0,212,170,0.2), inset 0 0 20px rgba(0,212,170,0.05); } 50% { box-shadow: 0 0 50px rgba(0,212,170,0.4), inset 0 0 30px rgba(0,212,170,0.1); } }
+.result-icon svg { width: 32px; height: 32px; }
+.result-hero h2 { font-size: 24px; font-weight: 600; color: var(--text-primary); margin-bottom: 6px; font-family: var(--font-mono); letter-spacing: 2px; }
+.result-hero p { font-size: 14px; color: var(--text-secondary); }
+.sens-card {
+  position: relative; overflow: hidden; text-align: center; padding: 36px 24px;
+  background: linear-gradient(180deg, rgba(16,16,30,0.6) 0%, rgba(0,212,170,0.04) 100%);
+  backdrop-filter: blur(20px) saturate(1.3);
+}
+.sens-card::before { content: ""; position: absolute; top: 0; left: 0; width: 100%; height: 3px; background: linear-gradient(90deg, transparent, var(--accent), var(--chart-3), transparent); box-shadow: 0 0 20px var(--accent-glow); }
+.sens-card::after { content: "SENSITIVITY"; position: absolute; bottom: 8px; right: 16px; font-size: 10px; color: var(--text-tertiary); font-family: var(--font-mono); letter-spacing: 3px; opacity: 0.3; }
+.sens-label { font-size: 11px; color: var(--text-tertiary); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 2px; font-family: var(--font-mono); }
+.sens-value { font-size: 64px; font-weight: 700; color: var(--accent); font-family: var(--font-mono); line-height: 1; text-shadow: 0 0 30px var(--accent-glow), 0 0 60px rgba(0,212,170,0.2); letter-spacing: 2px; }
+.sens-edpi { font-size: 14px; color: var(--text-secondary); margin: 12px 0 24px; font-family: var(--font-mono); }
+.sens-edpi span { color: var(--text-primary); font-weight: 600; }
+.sens-actions { display: flex; gap: 10px; justify-content: center; }
+.data-card { padding: 24px; }
+.data-title { font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 18px; font-family: var(--font-mono); letter-spacing: 1px; }
+.data-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.data-row span:first-child { font-size: 14px; color: var(--text-secondary); }
+.data-row span:last-child { font-size: 16px; font-weight: 600; color: var(--text-primary); font-family: var(--font-mono); }
+.progress-track { height: 6px; background: rgba(10,10,18,0.6); border-radius: 3px; overflow: hidden; margin-bottom: 16px; border: 1px solid var(--border); backdrop-filter: blur(4px); }
+.progress-fill { height: 100%; border-radius: 3px; width: 0%; transition: width 1.2s cubic-bezier(0.4, 0, 0.2, 1); position: relative; }
+.progress-fill::after { content: ""; position: absolute; top: 0; right: 0; width: 20px; height: 100%; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3)); border-radius: 3px; }
+.progress-fill.c1 { background: linear-gradient(90deg, var(--chart-1), rgba(0,212,170,0.6)); box-shadow: 0 0 10px rgba(0,212,170,0.3); }
+.progress-fill.c2 { background: linear-gradient(90deg, var(--chart-2), rgba(244,114,182,0.6)); box-shadow: 0 0 10px rgba(244,114,182,0.3); }
+.progress-fill.c3 { background: linear-gradient(90deg, var(--chart-3), rgba(96,165,250,0.6)); box-shadow: 0 0 10px rgba(96,165,250,0.3); }
+.advice-card { padding: 24px; }
+.advice-title { font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 12px; font-family: var(--font-mono); letter-spacing: 1px; }
+.advice-text { font-size: 14px; color: var(--text-secondary); line-height: 1.9; }
+.advice-text strong { color: var(--accent); font-weight: 600; }
+.site-footer { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--border); text-align: center; font-size: 11px; color: var(--text-tertiary); font-family: var(--font-mono); letter-spacing: 1px; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+.animate-in { animation: fadeUp 0.6s ease both; }
+@media (max-width: 480px) {
+  .container { padding: 20px 14px; }
+  .site-header h1 { font-size: 20px; }
+  .sens-value { font-size: 48px; }
+  .stats-grid { grid-template-columns: 1fr; }
+  #gameCanvas { height: 360px; }
+  .timer-display { font-size: 24px; }
+  .card:hover { transform: translateY(-2px); }
+  .watermark { font-size: 10px; padding: 3px 8px; }
+}
+</style>
+</head>
+<body>
+
+<div class="watermark">路明非</div>
+
+<div id="page-home" class="container">
+  <header class="site-header animate-in">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round">
+        <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/>
+        <line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/>
+        <line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/>
+      </svg>
+      <h1>CS2 <span>灵敏度</span>校准器</h1>
+    </div>
+    <p>基于你的鼠标习惯，生成专属 CS2 灵敏度配置</p>
+  </header>
+
+  <div class="card-wrap animate-in" style="animation-delay:0.1s">
+    <div class="card"><div class="card-edge"></div><div class="card-inner">
+      <div class="input-group">
+        <label>鼠标 DPI</label>
+        <input type="number" id="input-dpi" value="800" min="100" max="25600">
+        <div class="preset-row">
+          <button class="preset-btn" onclick="setPreset(400)">400</button>
+          <button class="preset-btn" onclick="setPreset(800)">800</button>
+          <button class="preset-btn" onclick="setPreset(1600)">1600</button>
+        </div>
+      </div>
+      <div class="input-group">
+        <label>当前游戏灵敏度</label>
+        <input type="number" id="input-sens" value="2.00" min="0.01" max="11.00" step="0.01">
+        <div class="input-hint">CS2 有效范围: 0.01 ~ 11.00</div>
+      </div>
+    </div></div>
+  </div>
+
+  <div class="card-wrap animate-in" style="animation-delay:0.15s">
+    <div class="card"><div class="card-edge"></div><div class="card-inner">
+      <div class="steps-title">测试流程</div>
+      <div class="step-item"><div class="step-num">01</div><div class="step-text">追踪测试 — 跟随移动目标 10 秒</div></div>
+      <div class="step-item"><div class="step-num">02</div><div class="step-text">定位测试 — 快速瞄准随机目标 10 秒</div></div>
+      <div class="step-item"><div class="step-num">03</div><div class="step-text">反应测试 — 触碰随机出现的目标 10 秒</div></div>
+    </div></div>
+  </div>
+
+  <button class="btn btn-primary animate-in" style="animation-delay:0.2s" onclick="app.start()">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
+    开始测试
+  </button>
+
+  <footer class="site-footer">CS2 SENSITIVITY CALIBRATOR v1.0 // 数值可直接用于 CS2 游戏设置</footer>
+</div>
+
+<div id="page-test" class="container" style="display:none;max-width:720px">
+  <div class="test-header">
+    <div class="test-logo">CS2<span>AIM</span>_LAB</div>
+    <div style="display:flex;align-items:center;gap:16px">
+      <div class="timer-display" id="timer">10.0</div>
+      <button class="btn btn-secondary btn-sm" onclick="app.skip()">跳过</button>
+    </div>
+  </div>
+  <div class="tabs">
+    <button class="tab active" id="tab-0" onclick="app.switchTab(0)">TRACKING</button>
+    <button class="tab" id="tab-1" onclick="app.switchTab(1)">FLICKING</button>
+    <button class="tab" id="tab-2" onclick="app.switchTab(2)">REACTION</button>
+  </div>
+  <div class="game-wrapper">
+    <canvas id="gameCanvas"></canvas>
+    <div class="corner corner-tl"></div><div class="corner corner-tr"></div>
+    <div class="corner corner-bl"></div><div class="corner corner-br"></div>
+    <div class="game-overlay" id="overlay-start">
+      <div class="overlay-title" id="overlay-title">TRACKING TEST</div>
+      <div class="overlay-desc" id="overlay-desc">移动鼠标，将准星保持在移动目标上</div>
+      <button class="btn btn-primary btn-sm" onclick="app.beginTest()" style="width:auto;padding:12px 36px">START</button>
+    </div>
+    <div class="game-overlay hidden" id="overlay-done">
+      <div class="overlay-title">TEST COMPLETE</div>
+      <div class="overlay-desc" id="done-desc">准备进入下一项测试</div>
+      <button class="btn btn-primary btn-sm" onclick="app.nextTest()" style="width:auto;padding:12px 36px">CONTINUE</button>
+    </div>
+  </div>
+  <div class="stats-grid">
+    <div class="stat-box"><div class="stat-label" id="label-a">TRACK %</div><div class="stat-value" id="val-a">0%</div></div>
+    <div class="stat-box"><div class="stat-label" id="label-b">HITS</div><div class="stat-value" id="val-b">0</div></div>
+    <div class="stat-box"><div class="stat-label" id="label-c">AVG MS</div><div class="stat-value" id="val-c">--</div></div>
+  </div>
+</div>
+
+<div id="page-result" class="container" style="display:none">
+  <div class="result-hero animate-in">
+    <div class="result-icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg></div>
+    <h2>CALIBRATION COMPLETE</h2>
+    <p>基于三项测试数据，为你生成专属配置</p>
+  </div>
+  <div class="card-wrap animate-in" style="animation-delay:0.1s">
+    <div class="card sens-card"><div class="card-edge"></div><div class="card-inner">
+      <div class="sens-label">Recommended Sensitivity</div>
+      <div class="sens-value" id="res-sens">--</div>
+      <div class="sens-edpi">eDPI: <span id="res-edpi">--</span></div>
+      <div class="sens-actions">
+        <button class="btn btn-primary btn-sm" onclick="app.copySens()">复制数值</button>
+        <button class="btn btn-secondary btn-sm" onclick="app.restart()">重新测试</button>
+      </div>
+    </div></div>
+  </div>
+  <div class="card-wrap animate-in" style="animation-delay:0.15s">
+    <div class="card data-card"><div class="card-edge"></div><div class="card-inner">
+      <div class="data-title">TEST DATA</div>
+      <div class="data-row"><span>追踪精准度</span><span id="res-track">--</span></div>
+      <div class="progress-track"><div class="progress-fill c1" id="bar-track"></div></div>
+      <div class="data-row"><span>定位命中率</span><span id="res-flick">--</span></div>
+      <div class="progress-track"><div class="progress-fill c2" id="bar-flick"></div></div>
+      <div class="data-row"><span>平均反应时间</span><span id="res-react">--</span></div>
+      <div class="progress-track"><div class="progress-fill c3" id="bar-react"></div></div>
+    </div></div>
+  </div>
+  <div class="card-wrap animate-in" style="animation-delay:0.2s">
+    <div class="card advice-card"><div class="card-edge"></div><div class="card-inner">
+      <div class="advice-title">TUNING ADVICE</div>
+      <div class="advice-text" id="res-advice"></div>
+    </div></div>
+  </div>
+</div>
+
+<script>
+function $(id){return document.getElementById(id);}
+function setPreset(v){$('input-dpi').value=v;}
+function showPage(n){
+  $('page-home').style.display=n===0?'block':'none';
+  $('page-test').style.display=n===1?'block':'none';
+  $('page-result').style.display=n===2?'block':'none';
+}
+function dist(x1,y1,x2,y2){return Math.sqrt((x1-x2)**2+(y1-y2)**2);}
+
+const S={page:0,testIdx:0,running:false,timeLeft:10,dpi:800,curSens:2.0,tx:0,ty:0,tvx:2,tvy:1.5,ton:0,ttotal:0,fTargets:[],fHit:0,fTotal:0,fReact:[],rState:'wait',rTimer:0,rStart:0,rHit:0,rTotal:0,rReact:[],rTarget:{x:0,y:0,r:22,active:false}};
+
+const tabs=['TRACKING TEST','FLICKING TEST','REACTION TEST'];
+const descs=['移动鼠标，将准星保持在移动目标上','快速移动鼠标瞄准随机出现的目标','目标出现时立即移动准星触碰它'];
+const tabLabels=[['TRACK %','HITS','AVG MS'],['HIT %','HITS','AVG MS'],['HITS','HIT %','AVG MS']];
+
+const canvas=$('gameCanvas');
+const ctx=canvas.getContext('2d');
+let W,H,mx=0,my=0;
+function resize(){const r=canvas.parentElement.getBoundingClientRect();W=canvas.width=r.width;H=canvas.height=r.height;}
+canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top;});
+canvas.addEventListener('mouseenter',()=>canvas.style.cursor='none');
+canvas.addEventListener('mouseleave',()=>canvas.style.cursor='default');
+
+function drawCrosshair(x,y,color){
+  const c=color||'var(--accent)';ctx.strokeStyle=c;ctx.lineWidth=2;const s=14,g=5;
+  ctx.shadowColor=c;ctx.shadowBlur=8;
+  ctx.beginPath();ctx.moveTo(x-s-g,y);ctx.lineTo(x-g,y);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x+g,y);ctx.lineTo(x+s+g,y);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x,y-s-g);ctx.lineTo(x,y-g);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x,y+g);ctx.lineTo(x,y+s+g);ctx.stroke();
+  ctx.shadowBlur=0;ctx.shadowColor=c;ctx.shadowBlur=12;
+  ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,2,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+}
+
+function initTrack(){S.tx=W/2;S.ty=H/2;S.tvx=(Math.random()>0.5?1:-1)*(1.5+Math.random()*2);S.tvy=(Math.random()>0.5?1:-1)*(1+Math.random()*1.5);S.ton=0;S.ttotal=0;}
+function updateTrack(){S.tx+=S.tvx;S.ty+=S.tvy;const r=24;if(S.tx<r||S.tx>W-r)S.tvx*=-1;if(S.ty<r||S.ty>H-r)S.tvy*=-1;S.tx=Math.max(r,Math.min(W-r,S.tx));S.ty=Math.max(r,Math.min(H-r,S.ty));S.ttotal++;if(dist(mx,my,S.tx,S.ty)<r+8)S.ton++;}
+function drawTrack(){
+  ctx.clearRect(0,0,W,H);const r=24,on=dist(mx,my,S.tx,S.ty)<r+8;
+  ctx.shadowColor=on?'var(--positive)':'var(--accent)';ctx.shadowBlur=20;
+  ctx.beginPath();ctx.arc(S.tx,S.ty,r+8,0,Math.PI*2);ctx.strokeStyle=on?'rgba(74,222,128,0.15)':'rgba(0,212,170,0.1)';ctx.lineWidth=1;ctx.stroke();ctx.shadowBlur=0;
+  ctx.beginPath();ctx.arc(S.tx,S.ty,r,0,Math.PI*2);ctx.fillStyle=on?'rgba(74,222,128,0.2)':'rgba(0,212,170,0.12)';ctx.fill();
+  ctx.beginPath();ctx.arc(S.tx,S.ty,r,0,Math.PI*2);ctx.strokeStyle=on?'var(--positive)':'var(--accent)';ctx.lineWidth=2.5;ctx.stroke();
+  ctx.beginPath();ctx.arc(S.tx,S.ty,r*0.6,0,Math.PI*2);ctx.strokeStyle=on?'rgba(74,222,128,0.4)':'rgba(0,212,170,0.3)';ctx.lineWidth=1;ctx.stroke();
+  ctx.shadowColor=on?'var(--positive)':'var(--accent)';ctx.shadowBlur=15;
+  ctx.beginPath();ctx.arc(S.tx,S.ty,4,0,Math.PI*2);ctx.fillStyle=on?'var(--positive)':'var(--accent)';ctx.fill();ctx.shadowBlur=0;
+  drawCrosshair(mx,my,on?'var(--positive)':'var(--accent)');
+  const acc=S.ttotal>0?Math.round(S.ton/S.ttotal*100):0;
+  $('val-a').textContent=acc+'%';$('val-b').textContent=Math.round(S.ton/60*10)/10+'s';$('val-c').textContent='--';
+}
+
+function spawnFlickTarget(){const r=16+Math.random()*10;S.fTargets.push({x:r+Math.random()*(W-2*r),y:r+Math.random()*(H-2*r),r:r,born:performance.now(),hit:false,miss:false});}
+function initFlick(){S.fTargets=[];S.fHit=0;S.fTotal=0;S.fReact=[];spawnFlickTarget();}
+function updateFlick(){const now=performance.now();for(let i=S.fTargets.length-1;i>=0;i--){const t=S.fTargets[i];if(!t.hit&&!t.miss&&dist(mx,my,t.x,t.y)<t.r+6){t.hit=true;S.fHit++;S.fReact.push(now-t.born);setTimeout(()=>{const idx=S.fTargets.indexOf(t);if(idx>-1){S.fTargets.splice(idx,1);spawnFlickTarget();}},120);}if(!t.hit&&!t.miss&&now-t.born>1800){t.miss=true;S.fTotal++;setTimeout(()=>{const idx=S.fTargets.indexOf(t);if(idx>-1){S.fTargets.splice(idx,1);spawnFlickTarget();}},150);}}S.fTotal=S.fHit+S.fTargets.filter(t=>t.miss).length;}
+function drawFlick(){
+  ctx.clearRect(0,0,W,H);for(const t of S.fTargets){if(t.hit)continue;const life=(performance.now()-t.born)/1800;ctx.shadowColor='var(--chart-2)';ctx.shadowBlur=18;ctx.beginPath();ctx.arc(t.x,t.y,t.r+5,0,Math.PI*2);ctx.fillStyle='rgba(244,114,182,0.08)';ctx.fill();ctx.shadowBlur=0;ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,Math.PI*2);ctx.fillStyle='rgba(244,114,182,0.15)';ctx.fill();ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,Math.PI*2);ctx.strokeStyle='var(--chart-2)';ctx.lineWidth=2.5;ctx.stroke();ctx.beginPath();ctx.arc(t.x,t.y,t.r*(1-life),0,Math.PI*2);ctx.strokeStyle='rgba(154,154,176,0.5)';ctx.lineWidth=1.5;ctx.stroke();ctx.beginPath();ctx.moveTo(t.x-4,t.y);ctx.lineTo(t.x+4,t.y);ctx.stroke();ctx.beginPath();ctx.moveTo(t.x,t.y-4);ctx.lineTo(t.x,t.y+4);ctx.stroke();}
+  drawCrosshair(mx,my,'var(--accent)');const acc=S.fTotal>0?Math.round(S.fHit/S.fTotal*100):0;const avg=S.fReact.length>0?Math.round(S.fReact.reduce((a,b)=>a+b,0)/S.fReact.length):0;$('val-a').textContent=acc+'%';$('val-b').textContent=S.fHit;$('val-c').textContent=avg>0?avg+'ms':'--';
+}
+
+function initReact(){S.rState='wait';S.rTimer=600+Math.random()*1000;S.rHit=0;S.rTotal=0;S.rReact=[];S.rTarget={x:0,y:0,r:24,active:false};}
+function updateReact(now){if(S.rState==='wait'){S.rTimer-=16.7;if(S.rTimer<=0){S.rState='show';S.rTarget.x=35+Math.random()*(W-70);S.rTarget.y=35+Math.random()*(H-70);S.rTarget.active=true;S.rStart=now;}}else if(S.rState==='show'){if(S.rTarget.active&&dist(mx,my,S.rTarget.x,S.rTarget.y)<S.rTarget.r+6){S.rHit++;S.rTotal++;S.rReact.push(now-S.rStart);S.rTarget.active=false;S.rState='wait';S.rTimer=400+Math.random()*700;}if(S.rState==='show'&&now-S.rStart>1300){S.rTotal++;S.rTarget.active=false;S.rState='wait';S.rTimer=400+Math.random()*700;}}}
+function drawReact(){
+  ctx.clearRect(0,0,W,H);if(S.rTarget.active){const t=S.rTarget;ctx.shadowColor='var(--chart-3)';ctx.shadowBlur=20;ctx.beginPath();ctx.arc(t.x,t.y,t.r+6,0,Math.PI*2);ctx.fillStyle='rgba(96,165,250,0.08)';ctx.fill();ctx.shadowBlur=0;ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,Math.PI*2);ctx.fillStyle='rgba(96,165,250,0.15)';ctx.fill();ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,Math.PI*2);ctx.strokeStyle='var(--chart-3)';ctx.lineWidth=2.5;ctx.stroke();const pulse=(performance.now()%800)/800;ctx.beginPath();ctx.arc(t.x,t.y,t.r+pulse*10,0,Math.PI*2);ctx.strokeStyle=`rgba(96,165,250,${0.3*(1-pulse)})`;ctx.lineWidth=1;ctx.stroke();ctx.beginPath();ctx.arc(t.x,t.y,5,0,Math.PI*2);ctx.fillStyle='var(--chart-3)';ctx.fill();}
+  drawCrosshair(mx,my,'var(--accent)');const avg=S.rReact.length>0?Math.round(S.rReact.reduce((a,b)=>a+b,0)/S.rReact.length):0;$('val-a').textContent=S.rHit;$('val-b').textContent=S.rTotal>0?Math.round(S.rHit/S.rTotal*100)+'%':'0%';$('val-c').textContent=avg>0?avg+'ms':'--';
+}
+
+function updateTabs(){for(let i=0;i<3;i++){const el=$('tab-'+i);if(i===S.testIdx)el.classList.add('active');else el.classList.remove('active');}$('overlay-title').textContent=tabs[S.testIdx];$('overlay-desc').textContent=descs[S.testIdx];const L=tabLabels[S.testIdx];$('label-a').textContent=L[0];$('label-b').textContent=L[1];$('label-c').textContent=L[2];}
+function resetStats(){$('val-a').textContent=S.testIdx===0?'0%':'0';$('val-b').textContent='0';$('val-c').textContent='--';}
+
+let lastTime=0,rafId=0;
+function loop(now){
+  if(!S.running){if(S.testIdx===0)drawTrack();else if(S.testIdx===1)drawFlick();else drawReact();rafId=requestAnimationFrame(loop);return;}
+  const dt=now-lastTime;lastTime=now;S.timeLeft-=dt/1000;
+  if(S.timeLeft<=0){S.timeLeft=0;$('timer').textContent='0.0';endTest();rafId=requestAnimationFrame(loop);return;}
+  $('timer').textContent=S.timeLeft.toFixed(1);const tEl=$('timer');if(S.timeLeft<=3)tEl.className='timer-display danger';else if(S.timeLeft<=5)tEl.className='timer-display warning';else tEl.className='timer-display';
+  if(S.testIdx===0){updateTrack();drawTrack();}else if(S.testIdx===1){updateFlick();drawFlick();}else{updateReact(now);drawReact();}
+  rafId=requestAnimationFrame(loop);
+}
+function endTest(){S.running=false;$('overlay-done').classList.remove('hidden');$('done-desc').textContent=S.testIdx<2?'准备进入下一项测试':'所有测试完成，查看结果';$('timer').textContent='0.0';}
+
+function calcResults(){const tr=S.ttotal>0?S.ton/S.ttotal*100:0;const fl=S.fTotal>0?S.fHit/S.fTotal*100:0;const re=S.rReact.length>0?S.rReact.reduce((a,b)=>a+b,0)/S.rReact.length:400;return{track:tr,flick:fl,react:re};}
+function generateAdvice(r){
+  let score=0;if(r.track>=80)score+=1;else if(r.track<60)score-=1;if(r.flick>=75)score+=1;else if(r.flick<55)score-=2;if(r.react<280)score+=1;else if(r.react>380)score-=1;
+  let ns=S.curSens+score*0.12;ns=Math.max(0.20,Math.min(5.00,ns));ns=Math.round(ns*100)/100;
+  let advice='';if(r.track<60)advice+='你的追踪能力偏弱，建议降低灵敏度以提升跟枪稳定性。';else if(r.track>=85)advice+='追踪能力出色，可以尝试略降灵敏度进一步提升精准度。';else advice+='追踪能力良好，保持当前水平即可。';
+  advice+='<br><br>';if(r.flick<55)advice+='定位命中率偏低，建议通过降低灵敏度或加强定位练习来改善。';else if(r.flick>=80)advice+='定位精准，这是你的核心优势。';else advice+='定位能力尚可，可通过针对性训练提升。';
+  advice+='<br><br>';if(r.react<280)advice+='反应速度极快，你有成为狙击手的潜质。';else if(r.react>380)advice+='反应速度偏慢，建议适当提高灵敏度补偿。';else advice+='反应速度处于正常范围。';
+  const edpi=Math.round(S.dpi*ns);let range='';if(edpi<600)range='低敏玩家（手臂流），适合狙击和精准定位。';else if(edpi<1200)range='中敏玩家（手腕+手臂），最均衡的配置。';else range='高敏玩家（手腕流），适合快速转身和近距离作战。';
+  advice+='<br><br><strong>配置定位：</strong>'+range;advice+='<br><br><strong>实操建议：</strong>在死斗模式中试用新灵敏度 30 分钟，如不适应可每次 ±0.05 微调。职业选手普遍使用 600~1200 eDPI 区间。';
+  return{sens:ns,edpi:edpi,advice:advice};
+}
+
+window.app={
+  start(){
+    S.dpi=parseInt($('input-dpi').value)||800;S.curSens=parseFloat($('input-sens').value)||2.0;
+    if(S.curSens<0.01)S.curSens=0.01;if(S.curSens>11.0)S.curSens=11.0;
+    showPage(1);resize();S.testIdx=0;updateTabs();resetStats();
+    $('overlay-start').classList.remove('hidden');$('overlay-done').classList.add('hidden');S.running=false;
+    if(rafId)cancelAnimationFrame(rafId);rafId=requestAnimationFrame(loop);
+  },
+  beginTest(){$('overlay-start').classList.add('hidden');S.running=true;S.timeLeft=10;lastTime=performance.now();if(S.testIdx===0)initTrack();else if(S.testIdx===1)initFlick();else initReact();},
+  nextTest(){
+    $('overlay-done').classList.add('hidden');
+    if(S.testIdx<2){S.testIdx++;updateTabs();resetStats();$('overlay-start').classList.remove('hidden');S.running=false;}
+    else{const r=calcResults();const res=generateAdvice(r);$('res-sens').textContent=res.sens;$('res-edpi').textContent=res.edpi;$('res-track').textContent=Math.round(r.track)+'%';$('res-flick').textContent=Math.round(r.flick)+'%';$('res-react').textContent=Math.round(r.react)+'ms';$('res-advice').innerHTML=res.advice;showPage(2);setTimeout(()=>{$('bar-track').style.width=Math.min(r.track,100)+'%';$('bar-flick').style.width=Math.min(r.flick,100)+'%';$('bar-react').style.width=Math.min(Math.max(100-r.react/5,0),100)+'%';},250);}
+  },
+  switchTab(i){if(S.running)return;S.testIdx=i;updateTabs();resetStats();$('overlay-start').classList.remove('hidden');$('overlay-done').classList.add('hidden');},
+  skip(){S.running=false;endTest();},
+  restart(){showPage(0);if(rafId)cancelAnimationFrame(rafId);},
+  copySens(){
+    const s=$('res-sens').textContent;
+    navigator.clipboard.writeText(s).then(()=>{const btn=document.querySelector('#page-result .btn-primary');const old=btn.textContent;btn.textContent='已复制';setTimeout(()=>btn.textContent=old,1500);}).catch(()=>{const ta=document.createElement('textarea');ta.value=s;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);const btn=document.querySelector('#page-result .btn-primary');const old=btn.textContent;btn.textContent='已复制';setTimeout(()=>btn.textContent=old,1500);});
+  }
+};
+
+resize();rafId=requestAnimationFrame(loop);
+window.addEventListener('resize',resize);
+</script>
+</body>
+</html>
